@@ -1,0 +1,49 @@
+# RateGate example configuration.
+# Run: go run ./cmd/rategate -config config.example.yaml
+# Upstream for local testing: go run ./cmd/echoserver
+
+listen: ":8080"
+
+# How long an idle client's limiter state is kept before eviction.
+idle_ttl: 3m
+
+# Shard count for the sharded limiter implementation.
+shards: 64
+
+# Only enable behind a trusted proxy that overwrites X-Forwarded-For,
+# otherwise clients can spoof their identity to dodge limits.
+trust_proxy_header: false
+
+routes:
+  # Generous, burst-friendly search: if the limiter breaks, keep
+  # serving (fail-open) — availability over strict protection.
+  - name: search
+    path_prefix: /search/
+    upstream: http://localhost:9000
+    key: ip
+    algorithm: token_bucket
+    implementation: sharded
+    rate_per_sec: 50
+    burst: 100
+    fail_mode: open
+
+  # Strict login limits: if the limiter breaks, reject (fail-closed) —
+  # an unmetered login endpoint is a credential-stuffing target.
+  - name: login
+    path_prefix: /login
+    upstream: http://localhost:9000
+    key: ip
+    algorithm: token_bucket
+    rate_per_sec: 1
+    burst: 5
+    fail_mode: closed
+
+  # API-key based limits for the general API surface.
+  - name: api
+    path_prefix: /api/
+    upstream: http://localhost:9000
+    key: header:X-API-Key
+    algorithm: token_bucket
+    rate_per_sec: 20
+    burst: 40
+    fail_mode: open
